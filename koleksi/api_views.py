@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import (
@@ -10,7 +10,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from koleksi import sample_data, services
-from koleksi.models import Tanaman
+from koleksi.models import JurnalPertumbuhan, Tanaman
 from koleksi.permissions import IsPlantOwner
 from koleksi.serializers import JurnalPertumbuhanSerializer, TanamanSerializer
 
@@ -101,13 +101,42 @@ def katalog_detail(request, spesies_id):
     )
 
 
+def _lookup_spesies_autofill(validated_data):
+    """Ambil data perawatan bawaan dari katalog jika spesies_id disertakan."""
+    spesies_id = validated_data.get("spesies_id")
+    if not spesies_id:
+        return {}
+
+    spesies = None
+    if getattr(settings, "PERENUAL_API_KEY", ""):
+        try:
+            spesies = services.ambil_spesies(spesies_id)
+        except Exception:
+            spesies = None
+    if spesies is None:
+        spesies = sample_data.ambil_spesies(spesies_id)
+    if not spesies:
+        return {}
+
+    autofill = {}
+    for tanaman_field, spesies_key in (
+        ("cahaya", "cahaya"),
+        ("penyiraman", "penyiraman"),
+        ("tingkat_kesulitan", "tingkat_kesulitan"),
+        ("foto", "gambar"),
+    ):
+        if not validated_data.get(tanaman_field) and spesies.get(spesies_key):
+            autofill[tanaman_field] = spesies[spesies_key]
+    return autofill
+
+
 @api_view(["GET", "HEAD", "POST"])
 @permission_classes([IsPlantOwner])
 def tanaman_list(request):
     """Daftar koleksi tanaman milik pengguna login dan tambah tanaman baru."""
     if request.method in ("GET", "HEAD"):
-        tanaman_qs = Tanaman.objects.filter(pemilik=request.user).prefetch_related(
-            "jurnals"
+        tanaman_qs = Tanaman.objects.filter(pemilik=request.user).annotate(
+            jumlah_jurnal_count=Count("jurnals")
         )
         q = request.query_params.get("q", "").strip()
         if q:
@@ -116,12 +145,20 @@ def tanaman_list(request):
                 | Q(nama_ilmiah__icontains=q)
                 | Q(lokasi__icontains=q)
             )
+        urut = request.query_params.get("urut", "terbaru").strip()
+        if urut == "nama":
+            tanaman_qs = tanaman_qs.order_by("nama_panggilan", "id")
+        elif urut == "lama":
+            tanaman_qs = tanaman_qs.order_by("tanggal_mulai", "dibuat_pada")
+        else:
+            tanaman_qs = tanaman_qs.order_by("-dibuat_pada")
         serializer = TanamanSerializer(tanaman_qs, many=True)
         return Response(serializer.data)
 
     serializer = TanamanSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    serializer.save(pemilik=request.user)
+    autofill_kwargs = _lookup_spesies_autofill(serializer.validated_data)
+    serializer.save(pemilik=request.user, **autofill_kwargs)
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
@@ -130,7 +167,8 @@ def tanaman_list(request):
 def tanaman_detail(request, tanaman_id):
     """Detail, ubah, dan hapus satu tanaman koleksi milik pengguna login."""
     tanaman = get_object_or_404(
-        Tanaman.objects.prefetch_related("jurnals"), pk=tanaman_id
+        Tanaman.objects.annotate(jumlah_jurnal_count=Count("jurnals")),
+        pk=tanaman_id,
     )
     if tanaman.pemilik_id != request.user.id:
         return Response(
@@ -176,3 +214,23 @@ def jurnal_list(request, tanaman_id):
     serializer.is_valid(raise_exception=True)
     serializer.save(tanaman=tanaman)
     return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["GET", "HEAD", "DELETE"])
+@permission_classes([IsPlantOwner])
+def jurnal_detail(request, tanaman_id, jurnal_id):
+    """Detail dan hapus satu entri jurnal pertumbuhan untuk tanaman tertentu."""
+    tanaman = get_object_or_404(Tanaman, pk=tanaman_id)
+    if tanaman.pemilik_id != request.user.id:
+        return Response(
+            {"detail": IsPlantOwner.message},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    jurnal = get_object_or_404(JurnalPertumbuhan, pk=jurnal_id, tanaman=tanaman)
+    if request.method in ("GET", "HEAD"):
+        serializer = JurnalPertumbuhanSerializer(jurnal)
+        return Response(serializer.data)
+
+    jurnal.delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)

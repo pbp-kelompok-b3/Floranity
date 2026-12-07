@@ -17,4 +17,9 @@ urlpatterns = [
         api_views.jurnal_list,
         name="jurnal-list",
     ),
+    path(
+        "koleksi/<int:tanaman_id>/jurnal/<int:jurnal_id>/",
+        api_views.jurnal_detail,
+        name="jurnal-detail",
+    ),
 ]
