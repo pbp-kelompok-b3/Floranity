@@ -10,6 +10,7 @@ from koleksi.views import (
     add_journal,
     jurnal,
     jurnal_tambah,
+    jurnal_ubah,
 )
 
 app_name = "koleksi"
@@ -23,6 +24,7 @@ urlpatterns = [
     path("koleksi/", show_collection, name="show_collection"),
     path("koleksi/jurnal/", jurnal, name="jurnal"),
     path("koleksi/jurnal/tambah/", jurnal_tambah, name="jurnal_tambah"),
+    path("koleksi/jurnal/<uuid:log_id>/ubah/", jurnal_ubah, name="jurnal_ubah"),
     # Journal entries tied to the legacy plant detail form.
     path("koleksi/<int:tanaman_id>/jurnal/tambah/", add_journal, name="add_journal"),
     path("koleksi/tambah/", create_tanaman, name="create_tanaman"),

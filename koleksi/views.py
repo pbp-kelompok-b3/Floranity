@@ -12,9 +12,10 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, connection
 from django.db.models import Q
-from django.http import Http404, HttpResponseForbidden, JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 
 from journal.forms import JournalLogForm
 from journal.models import JournalLog
@@ -26,6 +27,17 @@ from .seed import seed_sample_data_if_empty
 from . import sample_data, services
 
 JUMLAH_PER_HALAMAN = 6
+
+
+def _safe_next_url(request):
+    raw_next = request.POST.get("next") or request.GET.get("next", "")
+    if raw_next and url_has_allowed_host_and_scheme(
+        raw_next,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return raw_next
+    return ""
 
 
 @login_required
@@ -48,15 +60,49 @@ def jurnal_tambah(request):
         "plant_species": linked_plant.nama_ilmiah if linked_plant else request.GET.get("plant_species", ""),
         "plant_type": request.GET.get("plant_type", ""),
     }
+    next_url = _safe_next_url(request)
     form = JournalLogForm(request.POST or None, request.FILES or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         form.save_for_owner(request.user, plant=linked_plant)
         messages.success(request, "Catatan jurnal berhasil disimpan.")
-        return redirect("koleksi:jurnal")
+        return redirect(next_url or "koleksi:jurnal")
     return render(request, "journal/journal_log_form.html", {
         "form": form,
         "plant_id": plant_id,
-        "url_batal": reverse("koleksi:jurnal"),
+        "next_url": next_url,
+        "url_batal": next_url or reverse("koleksi:jurnal"),
+    })
+
+
+@login_required
+def jurnal_ubah(request, log_id):
+    """Render and save edits to an existing journal entry owned by the user."""
+    log = get_object_or_404(JournalLog, pk=log_id)
+    if log.owner_id != request.user.id:
+        pesan_error = "Anda tidak memiliki izin untuk mengubah catatan jurnal ini."
+        if request.headers.get("x-requested-with") == "XMLHttpRequest" or "application/json" in request.headers.get("Accept", ""):
+            return JsonResponse({"message": pesan_error}, status=403)
+        return render(
+            request,
+            "403.html",
+            {"pesan": pesan_error},
+            status=403,
+        )
+
+    next_url = _safe_next_url(request)
+    form = JournalLogForm(request.POST or None, request.FILES or None, instance=log)
+    if request.method == "POST" and form.is_valid():
+        form.save_for_owner(request.user)
+        messages.success(request, "Catatan jurnal berhasil diperbarui.")
+        return redirect(next_url or "koleksi:jurnal")
+
+    return render(request, "journal/journal_log_form.html", {
+        "form": form,
+        "journal_log": log,
+        "is_edit": True,
+        "plant_id": log.plant_id or "",
+        "next_url": next_url,
+        "url_batal": next_url or reverse("koleksi:jurnal"),
     })
 
 

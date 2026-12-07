@@ -172,6 +172,12 @@
   color: var(--muted);
 }
 
+.journal-form-field input[type="checkbox"] + label {
+  display: inline-block;
+  margin: 0 0 0 6px;
+  font-weight: 500;
+}
+
 .journal-form-field input:focus,
 .journal-form-field select:focus,
 .journal-form-field textarea:focus {
@@ -264,6 +270,17 @@
 
 .journal-cancel:hover {
   background: #edf2df;
+}
+
+.fl-jurnal__aksi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.fl-jurnal__preview .fl-jurnal__aksi .fl-btn {
+  margin-top: 0;
 }
 
 @media (max-width: 700px) {
