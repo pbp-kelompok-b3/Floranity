@@ -18,7 +18,7 @@ if PRODUCTION:
         "https://127.0.0.1",
     ]
 else:
-    ALLOWED_HOSTS = ['localhost', '127.0.0.1', 'syabil-wafi-floranity-dev.pws.cs.ui.ac.id']
+    ALLOWED_HOSTS = ['localhost', '127.0.0.1', '10.0.2.2', 'syabil-wafi-floranity-dev.pws.cs.ui.ac.id']
     CSRF_TRUSTED_ORIGINS = [
         "https://syabil-wafi-floranity-dev.pws.cs.ui.ac.id",
         "https://127.0.0.1",
@@ -31,7 +31,9 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'corsheaders',
     'rest_framework',
+    'rest_framework.authtoken',
     'main',
     'akun',
     'koleksi',
@@ -41,6 +43,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -142,3 +145,18 @@ PERENUAL_API_KEY = os.environ.get("PERENUAL_API_KEY", "") or os.environ.get("PER
 OPENWEATHER_API_KEY = os.environ.get("OPENWEATHER_API_KEY", "")
 PERMAPEOPLE_KEY_ID = os.environ.get("PERMAPEOPLE_KEY_ID", "")
 PERMAPEOPLE_KEY_SECRET = os.environ.get("PERMAPEOPLE_KEY_SECRET", "")
+
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+}
+
+CORS_ALLOW_ALL_ORIGINS = not PRODUCTION
+if PRODUCTION:
+    CORS_ALLOWED_ORIGINS = [
+        origin.strip()
+        for origin in os.getenv('CORS_ALLOWED_ORIGINS', '').split(',')
+        if origin.strip()
+    ]
