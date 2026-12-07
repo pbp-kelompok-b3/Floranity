@@ -18,9 +18,10 @@ from forum.permissions import IsPostOwnerOrReadOnly, IsCommentOwnerOrReadOnly
 # ----------
 @api_view(["GET", "POST"])
 @authentication_classes([SessionAuthentication, TokenAuthentication])
+@permission_classes([IsAuthenticated])
 def post_list(request: HttpRequest):
     if request.method == "GET":
-        all_post = Post.objects.prefetch_related("liked").order_by("-created_at", "-id")
+        all_post = Post.objects.prefetch_related("liked", "bookmarked").order_by("-created_at", "-id")
 
         serialized_data = PostSerializer(
             all_post, many=True, context={"request" : request}
@@ -31,20 +32,20 @@ def post_list(request: HttpRequest):
         data=request.data, context={"request": request}
     )
     deserialized_input.is_valid(raise_exception=True)
-    deserialized_input.save()
+    deserialized_input.save(author=request.user)
     return Response(deserialized_input.data, status=status.HTTP_201_CREATED)
 
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
 @authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPostOwnerOrReadOnly])
 def post_detail(request: HttpRequest, post_id):
-    post = get_object_or_404(Post.objects.prefetch_related("liked"), pk=post_id)
+    post = get_object_or_404(Post.objects.prefetch_related("liked", "bookmarked"), pk=post_id)
 
     if request.method == "GET":
         serialized_data = PostSerializer(
             post, context={"request":request}
         )
-        return Response(serialized_data, status=status.HTTP_200_OK)
+        return Response(serialized_data.data, status=status.HTTP_200_OK)
 
     if request.method == "DELETE":
         post.delete()
@@ -60,6 +61,7 @@ def post_detail(request: HttpRequest, post_id):
 
 @api_view(["POST"])
 @authentication_classes([SessionAuthentication, TokenAuthentication])
+@permission_classes([IsAuthenticated])
 def like_post(request: HttpRequest, post_id):
     post = get_object_or_404(Post.objects.prefetch_related("liked"), pk=post_id)
 
@@ -70,15 +72,46 @@ def like_post(request: HttpRequest, post_id):
     
     return Response(status=status.HTTP_200_OK)
 
+@api_view(["GET"])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
+@permission_classes([IsAuthenticated])
+def users_post(request: HttpRequest):
+    posts = Post.objects.prefetch_related("liked", "bookmarked").filter(author=request.user)
+    serialized_data = PostSerializer(
+        posts, many=True, context={"request" : request}
+    )
+    return Response(serialized_data.data, status=status.HTTP_200_OK)
+
+@api_view(["GET"])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
+@permission_classes([IsAuthenticated])
+def users_liked_post(request: HttpRequest):
+    posts = Post.objects.prefetch_related("liked", "bookmarked").filter(liked=request.user)
+    serialized_data = PostSerializer(
+        posts, many=True, context={"request" : request}
+    )
+    return Response(serialized_data.data, status=status.HTTP_200_OK)
+
+@api_view(["GET"])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
+@permission_classes([IsAuthenticated])
+def users_bookmarked_post(request: HttpRequest):
+    posts = Post.objects.prefetch_related("liked", "bookmarked").filter(bookmarked=request.user)
+    serialized_data = PostSerializer(
+        posts, many=True, context={"request" : request}
+    )
+    return Response(serialized_data.data, status=status.HTTP_200_OK)
+
 
 # -------------
 # Comment Views
 # -------------
 @api_view(["GET", "POST"])
 @authentication_classes([SessionAuthentication, TokenAuthentication])
+@permission_classes([IsAuthenticated])
 def comment_list(request: HttpRequest, post_id):
+    post = get_object_or_404(Post.objects.prefetch_related("liked"), pk=post_id)
     if request.method == "GET":
-        post = get_object_or_404(Post.objects.prefetch_related("liked"), pk=post_id)
         comments = post.post_comments.all()
 
         serialized_data = CommentSerializer(
@@ -90,7 +123,7 @@ def comment_list(request: HttpRequest, post_id):
         data=request.data, context={"request": request}
     )
     deserialized_input.is_valid(raise_exception=True)
-    deserialized_input.save()
+    deserialized_input.save(user=request.user, commented_at=post)
     return Response(deserialized_input.data, status=status.HTTP_201_CREATED)
 
 @api_view(["PUT", "PATCH", "DELETE"])
@@ -103,7 +136,7 @@ def update_comment(request: HttpRequest, comment_id):
         comment.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    deserialized_input = Comment(
+    deserialized_input = CommentSerializer(
         comment, data=request.data, partial=request.method == "PATCH", context={"request":request}
     )
     deserialized_input.is_valid(raise_exception=True)

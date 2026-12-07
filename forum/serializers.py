@@ -4,16 +4,17 @@ from rest_framework import serializers
 from forum.models import Post, Comment
 
 class PostSerializer(serializers.ModelSerializer):
+    author_username = serializers.CharField(source="author.username")
+    likes_count = serializers.SerializerMethodField()
+    is_user_likes = serializers.SerializerMethodField()
+    is_user_bookmarks = serializers.SerializerMethodField()
     class Meta:
-        likes_count = serializers.SerializerMethodField()
-        is_liked = serializers.SerializerMethodField()
-
         model = Post
         fields = [
             "id", "author", "post_title", "post_body", "tag", "created_at", 
-            "likes_count", "is_liked"
+            "author_username", "likes_count", "is_user_likes", "is_user_bookmarks"
         ]
-        read_only_fields = ["id", "author", "likes_count", "is_liked", "created_at"]
+        read_only_fields = ["id", "author", "likes_count", "is_user_likes", "is_user_bookmarks", "created_at", "author_username"]
 
     def validate_post_title(self, value):
         cleaned_value = strip_tags(value).strip()
@@ -32,21 +33,28 @@ class PostSerializer(serializers.ModelSerializer):
     def get_likes_count(self, obj):
         return obj.liked.count()
 
-    def get_is_liked(self, obj):
+    def get_is_user_likes(self, obj):
         request = self.context.get("request")
         if request is None or not request.user.is_authenticated:
             return False
 
         return request.user in obj.liked.all()
 
+    def get_is_user_bookmarks(self, obj):
+        request = self.context.get("request")
+        if request is None or not request.user.is_authenticated:
+            return False
+
+        return request.user in obj.bookmarked.all()
 
 class CommentSerializer(serializers.ModelSerializer):
+    user_username = serializers.CharField(source="user.username")
     class Meta:
         model = Comment
         fields = [
-            "id", "user", "created_at", "comment_body", "commented_at"
+            "id", "user", "created_at", "comment_body", "commented_at", "user_username"
         ]
-        read_only_fields = ["id", "user", "created_at"]
+        read_only_fields = ["id", "user", "created_at", "user_username"]
 
     def validate_comment_body(self, value):
         cleaned_value = strip_tags(value).strip()
