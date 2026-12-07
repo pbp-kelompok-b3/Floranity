@@ -3,7 +3,7 @@
     <div class="post">
         <header class="post-header">
             <p class="post-meta">
-                <span class="username">{{ post.author.username }}</span>
+                <a href="{% url 'akun:public_profile' post.author.pk %}" class="username">{{ post.author.username }}</a>
                 <span class="post-meta-separator"> &bull; </span>
                 <span class="post-date">{{ post.created_at | date:"j M Y" }}</span>
                 <span class="post-tag" id="tag-{{ post.tag }}">{{ post.get_tag_display }}</span>
