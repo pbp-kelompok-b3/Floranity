@@ -259,18 +259,11 @@ def get_weather_forecast(city, today=None, latitude=None, longitude=None):
     )
     location_digest = hashlib.sha256(location_key.encode("utf-8")).hexdigest()
     cache_digest = hashlib.sha256(f"{today.isoformat()}:{location_key}".encode("utf-8")).hexdigest()
-    cache_key = f"schedule:weather:{cache_digest}"
+    cache_key = f"schedule:weather:v2:{cache_digest}"
     stale_key = f"schedule:weather:stale:{location_digest}"
     cached = _cache_get(cache_key)
     if cached:
-        forecast, provider = cached
-        if _has_full_horizon(forecast, today):
-            return forecast, provider, ""
-        return (
-            forecast,
-            provider,
-            "Prakiraan cuaca hanya mencakup sebagian rentang; tanggal lain mengikuti panduan kebutuhan air tanaman.",
-        )
+        return cached
 
     api_key = getattr(settings, "OPENWEATHER_API_KEY", "")
     if api_key:
@@ -288,7 +281,7 @@ def get_weather_forecast(city, today=None, latitude=None, longitude=None):
                         weather_message = "Prakiraan cuaca hanya mencakup sebagian rentang; tanggal lain mengikuti panduan kebutuhan air tanaman."
                 except Exception:
                     weather_message = "Prakiraan cuaca hanya mencakup sebagian rentang; tanggal lain mengikuti panduan kebutuhan air tanaman."
-            _cache_set(cache_key, (forecast, provider), WEATHER_CACHE_SECONDS)
+            _cache_set(cache_key, (forecast, provider, weather_message), WEATHER_CACHE_SECONDS)
             _cache_set(stale_key, (forecast, provider), WEATHER_STALE_SECONDS)
             return forecast, provider, weather_message
         except Exception:
@@ -296,16 +289,18 @@ def get_weather_forecast(city, today=None, latitude=None, longitude=None):
             try:
                 forecast = _open_meteo_forecast(city, today, latitude, longitude)
                 provider = "Open-Meteo"
-                _cache_set(cache_key, (forecast, provider), WEATHER_CACHE_SECONDS)
+                weather_message = "Prakiraan OpenWeather tidak tersedia; memakai prakiraan alternatif."
+                _cache_set(cache_key, (forecast, provider, weather_message), WEATHER_CACHE_SECONDS)
                 _cache_set(stale_key, (forecast, provider), WEATHER_STALE_SECONDS)
-                return forecast, provider, "Prakiraan OpenWeather tidak tersedia; memakai prakiraan alternatif."
+                return forecast, provider, weather_message
             except Exception:
                 pass
     else:
         try:
             forecast = _open_meteo_forecast(city, today, latitude, longitude)
             provider = "Open-Meteo"
-            _cache_set(cache_key, (forecast, provider), WEATHER_CACHE_SECONDS)
+            weather_message = ""
+            _cache_set(cache_key, (forecast, provider, weather_message), WEATHER_CACHE_SECONDS)
             _cache_set(stale_key, (forecast, provider), WEATHER_STALE_SECONDS)
             return forecast, provider, ""
         except Exception:
@@ -327,7 +322,7 @@ def get_weather_forecast(city, today=None, latitude=None, longitude=None):
     return {}, "Tidak tersedia", "Prakiraan cuaca belum dapat dimuat. Jadwal memakai panduan kebutuhan air tanaman."
 
 
-def _recommendation(target_day, forecast):
+def _recommendation(target_day, forecast, *, last_day=None):
     """Move watering away from heavy rain and note hot, dry conditions."""
     weather = forecast.get(target_day)
     if not weather:
@@ -339,6 +334,8 @@ def _recommendation(target_day, forecast):
     if rain is not None and rain >= RAIN_SKIP_MM:
         for offset in (1, 2):
             dry_day = target_day + timedelta(days=offset)
+            if last_day is not None and dry_day > last_day:
+                break
             dry_weather = forecast.get(dry_day)
             dry_rain = _decimal(dry_weather.get("rain")) if dry_weather else None
             if dry_weather and dry_rain is not None and dry_rain < RAIN_SKIP_MM:
@@ -373,13 +370,17 @@ def synchronize(owner, city, latitude=None, longitude=None):
     today = timezone.localdate()
     last_day = today + timedelta(days=HORIZON_DAYS - 1)
     plants = list(Tanaman.objects.filter(pemilik=owner).order_by("nama_panggilan"))
-    forecast, provider, weather_message = get_weather_forecast(city, today, latitude, longitude)
+    forecast, provider, weather_message = (
+        get_weather_forecast(city, today, latitude, longitude)
+        if plants else ({}, "Tidak tersedia", "")
+    )
     intervals = {plant.pk: _water_interval(plant) for plant in plants}
 
     last_watered = dict(
         JournalLog.objects.filter(
             owner=owner,
             plant__in=plants,
+            occurred_at__lte=timezone.now(),
             activity=JournalLog.Activity.WATERING,
         ).values("plant_id").annotate(last_at=Max("occurred_at")).values_list("plant_id", "last_at")
     )
@@ -395,13 +396,7 @@ def synchronize(owner, city, latitude=None, longitude=None):
         due_day = max(due_day, today)
 
         while due_day <= last_day:
-            planned_day, note, rain, temp = _recommendation(due_day, forecast)
-            if planned_day > last_day:
-                planned_day = last_day
-                note = "Jadwal dipindahkan ke akhir rentang prakiraan; periksa media tanam sebelum menyiram."
-                weather = forecast.get(planned_day) or {}
-                rain = _decimal(weather.get("rain"))
-                temp = _decimal(weather.get("temp_max"))
+            planned_day, note, rain, temp = _recommendation(due_day, forecast, last_day=last_day)
 
             plans.append((plant, planned_day, note, rain, temp))
             due_day = planned_day + timedelta(days=interval)
@@ -429,15 +424,17 @@ def synchronize(owner, city, latitude=None, longitude=None):
             )
             if reminder.owner_id != owner.pk:
                 continue
-            if not created and reminder.status == WateringSchedule.Status.PLANNED:
-                reminder.recommendation = note
-                reminder.rainfall_mm = rain
-                reminder.temperature_max_c = temp
-                reminder.weather_source = provider
-                reminder.save(update_fields=[
-                    "recommendation", "rainfall_mm", "temperature_max_c", "weather_source", "updated_at",
-                ])
-            scheduled_ids.add(reminder.pk)
+            if created or owned_schedules(owner).filter(
+                pk=reminder.pk,
+                status=WateringSchedule.Status.PLANNED,
+            ).update(
+                recommendation=note,
+                rainfall_mm=rain,
+                temperature_max_c=temp,
+                weather_source=provider,
+                updated_at=timezone.now(),
+            ):
+                scheduled_ids.add(reminder.pk)
 
         # Remove stale generated reminders, while preserving completed care.
         stale = owned_schedules(owner).filter(

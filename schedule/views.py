@@ -156,7 +156,7 @@ def bulk_action(request):
         messages.error(request, "Pilih tindakan jadwal yang valid.")
         return redirect("schedule:calendar")
 
-    if not raw_ids or len(raw_ids) > 100 or any(not value.isdigit() or len(value) > 18 for value in raw_ids):
+    if not raw_ids or len(raw_ids) > 100 or any(not value.isascii() or not value.isdecimal() or len(value) > 18 for value in raw_ids):
         messages.error(request, "Pilih maksimal 100 jadwal yang valid.")
         return redirect("schedule:calendar")
 

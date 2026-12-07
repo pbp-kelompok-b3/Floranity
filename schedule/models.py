@@ -27,7 +27,7 @@ class WateringSchedule(models.Model):
     recommendation = models.CharField(max_length=240, blank=True)
     rainfall_mm = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     temperature_max_c = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    weather_source = models.CharField(max_length=30, blank=True)
+    weather_source = models.CharField(max_length=60, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
