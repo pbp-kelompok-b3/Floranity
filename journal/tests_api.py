@@ -17,10 +17,10 @@ from journal.permissions import IsJournalOwner
 from koleksi.models import Tanaman
 
 
-def uploaded_photo(name="journal.png"):
+def uploaded_photo(name="journal.png", image_format="PNG", content_type="image/png"):
     output = BytesIO()
-    Image.new("RGB", (40, 40), "#14532d").save(output, format="PNG")
-    return SimpleUploadedFile(name, output.getvalue(), content_type="image/png")
+    Image.new("RGB", (40, 40), "#14532d").save(output, format=image_format)
+    return SimpleUploadedFile(name, output.getvalue(), content_type=content_type)
 
 
 @override_settings(
@@ -291,6 +291,62 @@ class JournalAPITests(APITestCase):
         self.assertEqual(neg_res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("water_volume_ml", neg_res.data)
 
+    def test_owner_can_edit_via_put_and_patch(self):
+        self.client.force_authenticate(user=self.owner)
+        patch_res = self.client.patch(
+            self.owner_detail_url,
+            {"notes": "Diperbarui lewat PATCH", "water_volume_ml": "300.00"},
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK, patch_res.data)
+        self.owner_log.refresh_from_db()
+        self.assertEqual(self.owner_log.notes, "Diperbarui lewat PATCH")
+        self.assertEqual(self.owner_log.water_volume_ml, Decimal("300.00"))
+
+        put_res = self.client.put(
+            self.owner_detail_url,
+            self.payload,
+            format="json",
+        )
+        self.assertEqual(put_res.status_code, status.HTTP_200_OK, put_res.data)
+        self.owner_log.refresh_from_db()
+        self.assertEqual(self.owner_log.plant_name, "Basil Dapur")
+        self.assertEqual(self.owner_log.activity, JournalLog.Activity.PRUNING)
+
+    def test_photo_allows_only_jpg_jpeg_webp_and_png(self):
+        self.client.force_authenticate(user=self.owner)
+        for filename, fmt, ctype in [
+            ("photo.jpg", "JPEG", "image/jpeg"),
+            ("photo.jpeg", "JPEG", "image/jpeg"),
+            ("photo.webp", "WEBP", "image/webp"),
+            ("photo.png", "PNG", "image/png"),
+        ]:
+            with self.subTest(filename=filename):
+                res = self.client.post(
+                    self.list_url,
+                    {**self.payload, "photo": uploaded_photo(filename, fmt, ctype)},
+                    format="multipart",
+                )
+                self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
+
+        gif_bytes = uploaded_photo("anim.gif", "GIF", "image/gif").read()
+        invalid_uploads = [
+            uploaded_photo("anim.gif", "GIF", "image/gif"),
+            SimpleUploadedFile("diagram.svg", b"<svg></svg>", content_type="image/svg+xml"),
+            SimpleUploadedFile("readme.txt", b"text", content_type="text/plain"),
+            SimpleUploadedFile("fake.jpg", b"not-an-image", content_type="image/jpeg"),
+            SimpleUploadedFile("disguised.webp", gif_bytes, content_type="image/webp"),
+        ]
+        for bad_file in invalid_uploads:
+            with self.subTest(invalid_file=bad_file.name):
+                res = self.client.patch(
+                    self.owner_detail_url,
+                    {"photo": bad_file},
+                    format="multipart",
+                )
+                self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("photo", res.data)
+
     def test_owner_can_update_photo_and_delete_log(self):
         self.client.force_authenticate(user=self.owner)
         upload_res = self.client.patch(
@@ -321,7 +377,7 @@ class JournalAPITests(APITestCase):
 
         replace_res = self.client.patch(
             self.owner_detail_url,
-            {"photo": uploaded_photo("third.png")},
+            {"photo": uploaded_photo("third.jpg", "JPEG", "image/jpeg")},
             format="multipart",
         )
         self.assertEqual(replace_res.status_code, status.HTTP_200_OK)

@@ -10,6 +10,11 @@
 
 {% block content %}
 <div class="fl-page">
+  {% if messages %}
+    <div class="fl-pesan-container" role="status" aria-live="polite">
+      {% for message in messages %}<p class="fl-pesan">{{ message }}</p>{% endfor %}
+    </div>
+  {% endif %}
   <div class="fl-header">
     <div>
       <h1>Jurnal tanaman</h1>
@@ -34,6 +39,9 @@
             <p class="fl-jurnal__tanggal">{{ catatan.occurred_at|date:"d M Y, H:i" }} · {{ catatan.get_activity_display }}</p>
             {% if catatan.notes %}<p class="fl-jurnal__catatan">{{ catatan.notes }}</p>{% endif %}
             {% if catatan.health_status != "unknown" %}<p>Status: {{ catatan.get_health_status_display }}</p>{% endif %}
+            <div class="fl-jurnal__aksi">
+              <a class="fl-btn fl-btn--sekunder" href="{% url 'koleksi:jurnal_ubah' catatan.pk %}?next={{ request.get_full_path|urlencode }}">Ubah</a>
+            </div>
           </div>
         </li>
       {% endfor %}

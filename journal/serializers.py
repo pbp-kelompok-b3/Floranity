@@ -1,9 +1,11 @@
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.html import strip_tags
 from rest_framework import serializers
 
 from journal.models import JournalLog
+from journal.validators import validate_journal_photo
 from koleksi.models import Tanaman
 
 
@@ -100,6 +102,14 @@ class JournalLogSerializer(serializers.ModelSerializer):
                     "Anda tidak memiliki izin menautkan catatan ke tanaman ini."
                 )
         return plant
+
+    def validate_photo(self, value):
+        if value is None:
+            return value
+        try:
+            return validate_journal_photo(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages)
 
     def validate_plant_name(self, value):
         return strip_tags(value).strip()
