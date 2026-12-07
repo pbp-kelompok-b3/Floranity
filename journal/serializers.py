@@ -7,12 +7,22 @@ from journal.models import JournalLog
 from koleksi.models import Tanaman
 
 
+class OwnedPlantPrimaryKeyRelatedField(serializers.PrimaryKeyRelatedField):
+    """Membatasi pilihan tanaman hanya pada koleksi milik pengguna aktif."""
+
+    def get_queryset(self):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user and user.is_authenticated and user.is_active:
+            return Tanaman.objects.filter(pemilik=user)
+        return Tanaman.objects.none()
+
+
 class JournalLogSerializer(serializers.ModelSerializer):
     """Serializer untuk catatan jurnal perawatan dan pertumbuhan tanaman."""
 
     owner_username = serializers.CharField(source="owner.username", read_only=True)
-    plant = serializers.PrimaryKeyRelatedField(
-        queryset=Tanaman.objects.all(),
+    plant = OwnedPlantPrimaryKeyRelatedField(
         required=False,
         allow_null=True,
     )
@@ -79,7 +89,13 @@ class JournalLogSerializer(serializers.ModelSerializer):
     def validate_plant(self, plant):
         if plant is not None:
             request = self.context.get("request")
-            if request and plant.pemilik_id != request.user.id:
+            user = getattr(request, "user", None)
+            if (
+                not user
+                or not user.is_authenticated
+                or not user.is_active
+                or plant.pemilik_id != user.id
+            ):
                 raise serializers.ValidationError(
                     "Anda tidak memiliki izin menautkan catatan ke tanaman ini."
                 )
@@ -160,13 +176,19 @@ class JournalLogSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         remove_photo = validated_data.pop("remove_photo", False)
         new_photo = validated_data.get("photo", serializers.empty)
+        old_name = instance.photo.name if instance.photo else ""
+        old_storage = instance.photo.storage if instance.photo else None
 
         if remove_photo or new_photo is None:
             validated_data.pop("photo", None)
-            if instance.photo:
-                instance.photo.delete(save=False)
             instance.photo = ""
-        elif new_photo is not serializers.empty and instance.photo:
-            instance.photo.delete(save=False)
 
-        return super().update(instance, validated_data)
+        updated = super().update(instance, validated_data)
+
+        if old_name and old_storage:
+            if remove_photo or new_photo is None or (
+                new_photo is not serializers.empty and updated.photo.name != old_name
+            ):
+                old_storage.delete(old_name)
+
+        return updated

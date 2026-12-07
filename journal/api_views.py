@@ -7,6 +7,7 @@ from rest_framework.decorators import (
     authentication_classes,
     permission_classes,
 )
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -51,7 +52,7 @@ def journal_list(request):
             or ""
         ).strip()
         if plant_param:
-            if plant_param.isdigit():
+            if plant_param.isdigit() and len(plant_param) <= 18:
                 tanaman = Tanaman.objects.filter(
                     pk=int(plant_param), pemilik=request.user
                 ).first()
@@ -105,20 +106,20 @@ def journal_detail(request, log_id):
     log = get_object_or_404(
         JournalLog.objects.select_related("owner", "plant"), pk=log_id
     )
-    if log.owner_id != request.user.id:
-        return Response(
-            {"detail": IsJournalOwner.message},
-            status=status.HTTP_403_FORBIDDEN,
-        )
+    permission = IsJournalOwner()
+    if not permission.has_object_permission(request, journal_detail, log):
+        raise PermissionDenied(detail=permission.message)
 
     if request.method in ("GET", "HEAD"):
         serializer = JournalLogSerializer(log, context={"request": request})
         return Response(serializer.data)
 
     if request.method == "DELETE":
-        if log.photo:
-            log.photo.delete(save=False)
+        photo_name = log.photo.name if log.photo else ""
+        photo_storage = log.photo.storage if log.photo else None
         log.delete()
+        if photo_name and photo_storage:
+            photo_storage.delete(photo_name)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     serializer = JournalLogSerializer(
