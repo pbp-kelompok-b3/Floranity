@@ -2,13 +2,11 @@ from django.conf import settings
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import (
     api_view,
-    authentication_classes,
     permission_classes,
 )
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from koleksi import sample_data, services
@@ -19,8 +17,16 @@ from koleksi.serializers import JurnalPertumbuhanSerializer, TanamanSerializer
 JUMLAH_PER_HALAMAN = 6
 
 
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def api_logout(request):
+    """Mencabut token autentikasi milik pengguna saat ini."""
+    if request.auth is not None:
+        request.auth.delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 @api_view(["GET", "HEAD"])
-@authentication_classes([SessionAuthentication])
 @permission_classes([AllowAny])
 def katalog_list(request):
     """Mengembalikan daftar spesies katalog dengan pencarian dan filter."""
@@ -64,7 +70,6 @@ def katalog_list(request):
 
 
 @api_view(["GET", "HEAD"])
-@authentication_classes([SessionAuthentication])
 @permission_classes([AllowAny])
 def katalog_detail(request, spesies_id):
     """Mengembalikan detail satu spesies dari katalog."""
@@ -97,7 +102,6 @@ def katalog_detail(request, spesies_id):
 
 
 @api_view(["GET", "HEAD", "POST"])
-@authentication_classes([SessionAuthentication])
 @permission_classes([IsPlantOwner])
 def tanaman_list(request):
     """Daftar koleksi tanaman milik pengguna login dan tambah tanaman baru."""
@@ -122,7 +126,6 @@ def tanaman_list(request):
 
 
 @api_view(["GET", "HEAD", "PUT", "PATCH", "DELETE"])
-@authentication_classes([SessionAuthentication])
 @permission_classes([IsPlantOwner])
 def tanaman_detail(request, tanaman_id):
     """Detail, ubah, dan hapus satu tanaman koleksi milik pengguna login."""
@@ -154,7 +157,6 @@ def tanaman_detail(request, tanaman_id):
 
 
 @api_view(["GET", "HEAD", "POST"])
-@authentication_classes([SessionAuthentication])
 @permission_classes([IsPlantOwner])
 def jurnal_list(request, tanaman_id):
     """Daftar dan tambah entri jurnal pertumbuhan untuk satu tanaman."""
