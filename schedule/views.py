@@ -3,17 +3,17 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
-from journal.models import JournalLog
 from koleksi.decorators import rate_limit_sensitive
 
 from .models import WateringSchedule
-from .services import HORIZON_DAYS, schedule_groups, synchronize
+from .services import (
+    HORIZON_DAYS, apply_schedule_action, owned_schedules, schedule_groups, synchronize,
+)
 
 
 @login_required
@@ -49,8 +49,7 @@ def calendar(request):
         plant_id=plant_id,
         search=query,
     )
-    summary = WateringSchedule.objects.filter(
-        owner=request.user,
+    summary = owned_schedules(request.user).filter(
         scheduled_for__range=(today, today + timedelta(days=HORIZON_DAYS - 1)),
     ).aggregate(
         planned=Count("pk", filter=Q(status=WateringSchedule.Status.PLANNED)),
@@ -162,54 +161,7 @@ def bulk_action(request):
         return redirect("schedule:calendar")
 
     schedule_ids = {int(value) for value in raw_ids}
-    expected_status = (
-        WateringSchedule.Status.DISMISSED if action == "restore"
-        else WateringSchedule.Status.PLANNED
-    )
-    eligible = WateringSchedule.objects.filter(
-        owner=request.user,
-        plant__pemilik=request.user,
-        pk__in=schedule_ids,
-        status=expected_status,
-    )
-    today = timezone.localdate()
-    future_count = 0
-    if action == "complete":
-        future_count = eligible.filter(scheduled_for__gt=today).count()
-        eligible = eligible.filter(scheduled_for__lte=today)
-
-    with transaction.atomic():
-        selected = list(eligible.select_for_update().select_related("plant"))
-        if action == "complete":
-            now = timezone.now()
-            logs = []
-            updated_count = 0
-            for entry in selected:
-                updated = WateringSchedule.objects.filter(
-                    pk=entry.pk,
-                    owner=request.user,
-                    plant__pemilik=request.user,
-                    status=WateringSchedule.Status.PLANNED,
-                ).update(status=WateringSchedule.Status.COMPLETED, updated_at=now)
-                if updated:
-                    updated_count += 1
-                    logs.append(JournalLog(
-                        owner=request.user,
-                        plant=entry.plant,
-                        occurred_at=now,
-                        plant_name=entry.plant.nama_panggilan,
-                        plant_species=entry.plant.nama_ilmiah,
-                        activity=JournalLog.Activity.WATERING,
-                        notes="Penyiraman dicatat dari jadwal perawatan Floranity.",
-                    ))
-            if logs:
-                JournalLog.objects.bulk_create(logs)
-        else:
-            target_status = (
-                WateringSchedule.Status.DISMISSED if action == "dismiss"
-                else WateringSchedule.Status.PLANNED
-            )
-            updated_count = eligible.update(status=target_status, updated_at=timezone.now())
+    updated_count, future_count = apply_schedule_action(request.user, action, schedule_ids)
 
     if not updated_count and action == "complete" and future_count:
         messages.info(request, "Penyiraman hanya dapat dicatat pada atau setelah tanggal jadwal.")

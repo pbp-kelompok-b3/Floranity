@@ -364,6 +364,10 @@ def _recommendation(target_day, forecast):
     return target_day, note, rain, temp
 
 
+def owned_schedules(owner):
+    return WateringSchedule.objects.filter(owner=owner, plant__pemilik=owner)
+
+
 def synchronize(owner, city, latitude=None, longitude=None):
     """Refresh the owner's upcoming watering recommendations for one week."""
     today = timezone.localdate()
@@ -405,18 +409,17 @@ def synchronize(owner, city, latitude=None, longitude=None):
     scheduled_ids = set()
     with transaction.atomic():
         # Expired generated reminders are no longer actionable; watering history remains in JournalLog.
-        WateringSchedule.objects.filter(
-            owner=owner,
+        owned_schedules(owner).filter(
             scheduled_for__lt=today,
             status=WateringSchedule.Status.PLANNED,
         ).delete()
 
         for plant, planned_day, note, rain, temp in plans:
             reminder, created = WateringSchedule.objects.get_or_create(
-                owner=owner,
                 plant=plant,
                 scheduled_for=planned_day,
                 defaults={
+                    "owner": owner,
                     "status": WateringSchedule.Status.PLANNED,
                     "recommendation": note,
                     "rainfall_mm": rain,
@@ -424,6 +427,8 @@ def synchronize(owner, city, latitude=None, longitude=None):
                     "weather_source": provider,
                 },
             )
+            if reminder.owner_id != owner.pk:
+                continue
             if not created and reminder.status == WateringSchedule.Status.PLANNED:
                 reminder.recommendation = note
                 reminder.rainfall_mm = rain
@@ -435,8 +440,7 @@ def synchronize(owner, city, latitude=None, longitude=None):
             scheduled_ids.add(reminder.pk)
 
         # Remove stale generated reminders, while preserving completed care.
-        stale = WateringSchedule.objects.filter(
-            owner=owner,
+        stale = owned_schedules(owner).filter(
             scheduled_for__range=(today, last_day),
             status=WateringSchedule.Status.PLANNED,
         )
@@ -453,8 +457,7 @@ def synchronize(owner, city, latitude=None, longitude=None):
 
 def schedule_groups(owner, *, days=HORIZON_DAYS, status="active", plant_id="", search=""):
     today = timezone.localdate()
-    entries = WateringSchedule.objects.filter(
-        owner=owner,
+    entries = owned_schedules(owner).filter(
         scheduled_for__range=(today, today + timedelta(days=days - 1)),
     ).select_related("plant").only(
         "id",
@@ -487,3 +490,52 @@ def schedule_groups(owner, *, days=HORIZON_DAYS, status="active", plant_id="", s
             groups.append({"date": entry.scheduled_for, "entries": []})
         groups[-1]["entries"].append(entry)
     return groups
+
+
+def apply_schedule_action(owner, action, schedule_ids):
+    expected_status = (
+        WateringSchedule.Status.DISMISSED if action == "restore"
+        else WateringSchedule.Status.PLANNED
+    )
+    eligible = owned_schedules(owner).filter(
+        pk__in=schedule_ids,
+        status=expected_status,
+    )
+    today = timezone.localdate()
+    future_count = 0
+    if action == "complete":
+        future_count = eligible.filter(scheduled_for__gt=today).count()
+        eligible = eligible.filter(scheduled_for__lte=today)
+
+    with transaction.atomic():
+        if action == "complete":
+            selected = eligible.select_for_update().select_related("plant")
+            now = timezone.now()
+            logs = []
+            updated_count = 0
+            for entry in selected:
+                updated = owned_schedules(owner).filter(
+                    pk=entry.pk,
+                    status=WateringSchedule.Status.PLANNED,
+                ).update(status=WateringSchedule.Status.COMPLETED, updated_at=now)
+                if updated:
+                    updated_count += 1
+                    logs.append(JournalLog(
+                        owner=owner,
+                        plant=entry.plant,
+                        occurred_at=now,
+                        plant_name=entry.plant.nama_panggilan,
+                        plant_species=entry.plant.nama_ilmiah,
+                        activity=JournalLog.Activity.WATERING,
+                        notes="Penyiraman dicatat dari jadwal perawatan Floranity.",
+                    ))
+            if logs:
+                JournalLog.objects.bulk_create(logs)
+        else:
+            target_status = (
+                WateringSchedule.Status.DISMISSED if action == "dismiss"
+                else WateringSchedule.Status.PLANNED
+            )
+            updated_count = eligible.update(status=target_status, updated_at=timezone.now())
+
+    return updated_count, future_count
