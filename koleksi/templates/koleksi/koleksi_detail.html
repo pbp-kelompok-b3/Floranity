@@ -13,8 +13,7 @@
     <div class="fl-pesan-container" role="status" aria-live="polite">
       {% for message in messages %}<p class="fl-pesan">{{ message }}</p>{% endfor %}
     </div>
-  {% endif %}
-  <p class="fl-breadcrumb">
+  {% endif %}\n  <p class="fl-breadcrumb">
     <a href="{% url 'koleksi:show_collection' %}">Koleksi saya</a> / {{ tanaman.nama_panggilan }}
   </p>
 
@@ -66,7 +65,12 @@
               <p class="fl-jurnal__tanggal">{{ catatan.occurred_at|date:"d M Y, H:i" }} · {{ catatan.get_activity_display }}</p>
               <p><strong>{{ catatan.plant_name }}</strong>{% if catatan.plant_species %} · {{ catatan.plant_species }}{% endif %}</p>
               <p class="fl-jurnal__catatan">{{ catatan.notes|default:"Tidak ada catatan tambahan."|truncatewords:22 }}</p>
-              <button class="fl-btn fl-btn--sekunder" type="button" data-journal-dialog="journal-dialog-{{ catatan.pk }}" aria-haspopup="dialog">Lihat detail</button>
+              <div class="fl-jurnal__aksi">
+                <button class="fl-btn fl-btn--sekunder" type="button" data-journal-dialog="journal-dialog-{{ catatan.pk }}" aria-haspopup="dialog">Lihat detail</button>
+                {% if catatan.owner_id == user.id %}
+                  <a class="fl-btn fl-btn--sekunder" href="{% url 'koleksi:jurnal_ubah' catatan.pk %}?next={{ request.get_full_path|urlencode }}">Ubah</a>
+                {% endif %}
+              </div>
             </div>
           </li>
         {% endfor %}

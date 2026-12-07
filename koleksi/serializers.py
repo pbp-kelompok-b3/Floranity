@@ -1,7 +1,25 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import URLValidator
 from django.utils.html import strip_tags
 from rest_framework import serializers
 
 from koleksi.models import JurnalPertumbuhan, Tanaman
+
+_HTTP_URL_VALIDATOR = URLValidator(schemes=["http", "https"])
+
+
+def _validate_foto_url(value):
+    """Validasi URL atau path media foto tanaman/jurnal."""
+    cleaned = strip_tags(value or "").strip()
+    if not cleaned:
+        return ""
+    if cleaned.startswith("/media/"):
+        return cleaned
+    try:
+        _HTTP_URL_VALIDATOR(cleaned)
+    except DjangoValidationError as exc:
+        raise serializers.ValidationError("URL foto tidak valid.") from exc
+    return cleaned
 
 
 class TanamanSerializer(serializers.ModelSerializer):
@@ -41,10 +59,24 @@ class TanamanSerializer(serializers.ModelSerializer):
     def validate_lokasi(self, value):
         return strip_tags(value).strip()
 
+    def validate_cahaya(self, value):
+        return strip_tags(value).strip()
+
+    def validate_penyiraman(self, value):
+        return strip_tags(value).strip()
+
+    def validate_tingkat_kesulitan(self, value):
+        return strip_tags(value).strip()
+
+    def validate_foto(self, value):
+        return _validate_foto_url(value)
+
     def validate_catatan(self, value):
         return strip_tags(value)
 
     def get_jumlah_jurnal(self, obj):
+        if hasattr(obj, "jumlah_jurnal_count"):
+            return obj.jumlah_jurnal_count
         return obj.jurnals.count()
 
 
@@ -62,6 +94,9 @@ class JurnalPertumbuhanSerializer(serializers.ModelSerializer):
             "dibuat_pada",
         ]
         read_only_fields = ["id", "tanaman", "dibuat_pada"]
+
+    def validate_foto(self, value):
+        return _validate_foto_url(value)
 
     def validate_catatan(self, value):
         return strip_tags(value)

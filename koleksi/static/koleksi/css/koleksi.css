@@ -640,13 +640,15 @@
   margin-top: 0.75rem;
 }
 
-.fl-jurnal__preview {
-  grid-column: 1 / -1;
-  min-width: 0;
+.fl-jurnal__aksi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
 }
 
-.fl-jurnal__preview .fl-btn {
-  margin-top: 0.75rem;
+.fl-jurnal__preview .fl-jurnal__aksi .fl-btn {
+  margin-top: 0;
 }
 
 .fl-jurnal__foto {

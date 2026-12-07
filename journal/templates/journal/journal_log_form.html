@@ -1,7 +1,6 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'base.html' %}{% load static %}
 
-{% block title %}Tambah catatan jurnal | Floranity{% endblock title %}
+{% block title %}{% if is_edit %}Ubah catatan jurnal{% else %}Tambah catatan jurnal{% endif %} | Floranity{% endblock title %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'journal/css/journal.css' %}">
@@ -11,8 +10,13 @@
 <div class="journal-page">
   <div class="journal-shell">
     <header class="journal-heading">
-      <h1>Catat perkembangan <em>tanamanmu.</em></h1>
-      <p>Simpan aktivitas perawatan dan tanda pertumbuhan agar perkembangannya mudah diikuti.</p>
+      {% if is_edit %}
+        <h1>Perbarui catatan <em>tanamanmu.</em></h1>
+        <p>Ubah rincian aktivitas perawatan, kondisi tanaman, foto, atau catatan tambahan.</p>
+      {% else %}
+        <h1>Catat perkembangan <em>tanamanmu.</em></h1>
+        <p>Simpan aktivitas perawatan dan tanda pertumbuhan agar perkembangannya mudah diikuti.</p>
+      {% endif %}
     </header>
 
     <div class="journal-form-card">
@@ -25,6 +29,7 @@
       <form method="post" enctype="multipart/form-data" class="journal-form">
         {% csrf_token %}
         {% if plant_id %}<input type="hidden" name="plant_id" value="{{ plant_id }}">{% endif %}
+        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
         {% if form.non_field_errors %}<div class="journal-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
 
         {% for title, fields in form.sections %}
@@ -44,7 +49,7 @@
         {% endfor %}
 
         <div class="journal-form-actions">
-          <button type="submit" class="journal-submit">Simpan catatan <span aria-hidden="true">&rarr;</span></button>
+          <button type="submit" class="journal-submit">{% if is_edit %}Simpan perubahan{% else %}Simpan catatan{% endif %} <span aria-hidden="true">&rarr;</span></button>
           <a class="journal-cancel" href="{{ url_batal }}">Batal</a>
         </div>
       </form>
