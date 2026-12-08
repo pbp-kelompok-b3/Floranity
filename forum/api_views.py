@@ -17,8 +17,8 @@ from forum.permissions import IsPostOwnerOrReadOnly, IsCommentOwnerOrReadOnly
 # Post Views
 # ----------
 @api_view(["GET", "POST"])
-@authentication_classes([SessionAuthentication, TokenAuthentication])
-@permission_classes([IsAuthenticated])
+# @authentication_classes([SessionAuthentication, TokenAuthentication])
+# @permission_classes([IsAuthenticated])
 def post_list(request: HttpRequest):
     if request.method == "GET":
         all_post = Post.objects.prefetch_related("liked", "bookmarked").order_by("-created_at", "-id")
@@ -36,8 +36,8 @@ def post_list(request: HttpRequest):
     return Response(deserialized_input.data, status=status.HTTP_201_CREATED)
 
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
-@authentication_classes([SessionAuthentication, TokenAuthentication])
-@permission_classes([IsPostOwnerOrReadOnly])
+# @authentication_classes([SessionAuthentication, TokenAuthentication])
+# @permission_classes([IsPostOwnerOrReadOnly])
 def post_detail(request: HttpRequest, post_id):
     post = get_object_or_404(Post.objects.prefetch_related("liked", "bookmarked"), pk=post_id)
 
@@ -60,8 +60,8 @@ def post_detail(request: HttpRequest, post_id):
 
 
 @api_view(["POST"])
-@authentication_classes([SessionAuthentication, TokenAuthentication])
-@permission_classes([IsAuthenticated])
+# @authentication_classes([SessionAuthentication, TokenAuthentication])
+# @permission_classes([IsAuthenticated])
 def like_post(request: HttpRequest, post_id):
     post = get_object_or_404(Post.objects.prefetch_related("liked"), pk=post_id)
 
@@ -72,9 +72,19 @@ def like_post(request: HttpRequest, post_id):
     
     return Response(status=status.HTTP_200_OK)
 
+def bookmark_post(request: HttpRequest, post_id):
+    post = get_object_or_404(Post.objects.all(), pk=post_id)
+
+    if post.bookmarked.filter(pk=request.user.pk).exists():
+        post.bookmarked.remove(request.user)
+    else:
+        post.bookmarked.add(request.user)
+
+    return Response(status=status.HTTP_200_OK)
+
 @api_view(["GET"])
-@authentication_classes([SessionAuthentication, TokenAuthentication])
-@permission_classes([IsAuthenticated])
+# @authentication_classes([SessionAuthentication, TokenAuthentication])
+# @permission_classes([IsAuthenticated])
 def users_post(request: HttpRequest):
     posts = Post.objects.prefetch_related("liked", "bookmarked").filter(author=request.user)
     serialized_data = PostSerializer(
@@ -83,8 +93,8 @@ def users_post(request: HttpRequest):
     return Response(serialized_data.data, status=status.HTTP_200_OK)
 
 @api_view(["GET"])
-@authentication_classes([SessionAuthentication, TokenAuthentication])
-@permission_classes([IsAuthenticated])
+# @authentication_classes([SessionAuthentication, TokenAuthentication])
+# @permission_classes([IsAuthenticated])
 def users_liked_post(request: HttpRequest):
     posts = Post.objects.prefetch_related("liked", "bookmarked").filter(liked=request.user)
     serialized_data = PostSerializer(
@@ -93,8 +103,8 @@ def users_liked_post(request: HttpRequest):
     return Response(serialized_data.data, status=status.HTTP_200_OK)
 
 @api_view(["GET"])
-@authentication_classes([SessionAuthentication, TokenAuthentication])
-@permission_classes([IsAuthenticated])
+# @authentication_classes([SessionAuthentication, TokenAuthentication])
+# @permission_classes([IsAuthenticated])
 def users_bookmarked_post(request: HttpRequest):
     posts = Post.objects.prefetch_related("liked", "bookmarked").filter(bookmarked=request.user)
     serialized_data = PostSerializer(
@@ -107,8 +117,8 @@ def users_bookmarked_post(request: HttpRequest):
 # Comment Views
 # -------------
 @api_view(["GET", "POST"])
-@authentication_classes([SessionAuthentication, TokenAuthentication])
-@permission_classes([IsAuthenticated])
+# @authentication_classes([SessionAuthentication, TokenAuthentication])
+# @permission_classes([IsAuthenticated])
 def comment_list(request: HttpRequest, post_id):
     post = get_object_or_404(Post.objects.prefetch_related("liked"), pk=post_id)
     if request.method == "GET":
@@ -127,8 +137,8 @@ def comment_list(request: HttpRequest, post_id):
     return Response(deserialized_input.data, status=status.HTTP_201_CREATED)
 
 @api_view(["PUT", "PATCH", "DELETE"])
-@authentication_classes([SessionAuthentication, TokenAuthentication])
-@permission_classes([IsCommentOwnerOrReadOnly])
+# @authentication_classes([SessionAuthentication, TokenAuthentication])
+# @permission_classes([IsCommentOwnerOrReadOnly])
 def update_comment(request: HttpRequest, comment_id):
     comment = get_object_or_404(Comment.objects.all(), pk=comment_id)
 
