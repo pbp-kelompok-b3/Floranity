@@ -4,6 +4,12 @@ from django.conf import settings
 from django.db import models
 
 
+def plant_log_filter(plant_id, plant_name):
+    return models.Q(plant_id=plant_id) | models.Q(
+        plant__isnull=True, plant_name=plant_name
+    )
+
+
 class JournalLog(models.Model):
     class Activity(models.TextChoices):
         WATERING = "watering", "Watering"

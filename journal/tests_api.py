@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 from rest_framework import status
+from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APITestCase
 
 from journal.models import JournalLog
@@ -120,11 +121,11 @@ class JournalAPITests(APITestCase):
 
     def test_guest_cannot_access_journal_endpoints(self):
         self.assertEqual(
-            self.client.get(self.list_url).status_code, status.HTTP_403_FORBIDDEN
+            self.client.get(self.list_url).status_code, status.HTTP_401_UNAUTHORIZED
         )
         self.assertEqual(
             self.client.post(self.list_url, self.payload, format="json").status_code,
-            status.HTTP_403_FORBIDDEN,
+            status.HTTP_401_UNAUTHORIZED,
         )
         for method in ("get", "head", "put", "patch", "delete"):
             kwargs = {"format": "json"} if method in ("put", "patch") else {}
@@ -132,7 +133,37 @@ class JournalAPITests(APITestCase):
             response = getattr(self.client, method)(
                 self.owner_detail_url, *data, **kwargs
             )
-            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+            self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_collection_token_can_manage_journal_for_owned_plant(self):
+        client = APIClient(enforce_csrf_checks=True)
+        token = Token.objects.create(user=self.owner)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+
+        collection = client.get(reverse("koleksi_api:tanaman-list"))
+        self.assertEqual(collection.status_code, status.HTTP_200_OK)
+        self.assertEqual([plant["id"] for plant in collection.data], [self.owner_plant.pk])
+        self.assertEqual(collection.data[0]["jumlah_log_perawatan"], 1)
+        scoped = client.get(self.list_url, {"plant": self.owner_plant.pk})
+        self.assertEqual(scoped.status_code, status.HTTP_200_OK)
+        self.assertEqual([item["id"] for item in scoped.data], [str(self.owner_log.pk)])
+        self.assertEqual(
+            client.get(self.other_detail_url).status_code, status.HTTP_403_FORBIDDEN
+        )
+
+        created = client.post(
+            self.list_url, {**self.payload, "plant": self.owner_plant.pk}, format="json"
+        )
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(created.data["plant"], self.owner_plant.pk)
+        collection = client.get(reverse("koleksi_api:tanaman-list"))
+        self.assertEqual(collection.data[0]["jumlah_log_perawatan"], 2)
+        detail = reverse("journal_api:journal-detail", args=[created.data["id"]])
+        self.assertEqual(
+            client.patch(detail, {"notes": "Updated"}, format="json").status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(client.delete(detail).status_code, status.HTTP_204_NO_CONTENT)
 
     def test_inactive_user_cannot_access_journal_endpoints(self):
         self.client.force_authenticate(user=self.inactive_user)

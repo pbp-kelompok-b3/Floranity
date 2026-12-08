@@ -3,6 +3,7 @@ from django.core.validators import URLValidator
 from django.utils.html import strip_tags
 from rest_framework import serializers
 
+from journal.models import JournalLog, plant_log_filter
 from koleksi.models import JurnalPertumbuhan, Tanaman
 
 _HTTP_URL_VALIDATOR = URLValidator(schemes=["http", "https"])
@@ -26,6 +27,7 @@ class TanamanSerializer(serializers.ModelSerializer):
     """Serializer untuk data koleksi tanaman pribadi pengguna."""
 
     jumlah_jurnal = serializers.SerializerMethodField()
+    jumlah_log_perawatan = serializers.SerializerMethodField()
 
     class Meta:
         model = Tanaman
@@ -42,6 +44,7 @@ class TanamanSerializer(serializers.ModelSerializer):
             "foto",
             "catatan",
             "jumlah_jurnal",
+            "jumlah_log_perawatan",
             "dibuat_pada",
             "diperbarui_pada",
         ]
@@ -78,6 +81,13 @@ class TanamanSerializer(serializers.ModelSerializer):
         if hasattr(obj, "jumlah_jurnal_count"):
             return obj.jumlah_jurnal_count
         return obj.jurnals.count()
+
+    def get_jumlah_log_perawatan(self, obj):
+        if hasattr(obj, "jumlah_log_perawatan_count"):
+            return obj.jumlah_log_perawatan_count or 0
+        return JournalLog.objects.filter(
+            plant_log_filter(obj.pk, obj.nama_panggilan), owner_id=obj.pemilik_id
+        ).count()
 
 
 class JurnalPertumbuhanSerializer(serializers.ModelSerializer):

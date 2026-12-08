@@ -1,24 +1,21 @@
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import (
     api_view,
-    authentication_classes,
     permission_classes,
 )
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from journal.models import JournalLog
+from journal.models import JournalLog, plant_log_filter
 from journal.permissions import IsJournalOwner
 from journal.serializers import JournalLogSerializer
 from koleksi.models import Tanaman
 
 
 @api_view(["GET", "HEAD"])
-@authentication_classes([SessionAuthentication])
 @permission_classes([AllowAny])
 def journal_choices(request):
     """Mengembalikan pilihan aktivitas dan status kesehatan untuk catatan jurnal."""
@@ -37,7 +34,6 @@ def journal_choices(request):
 
 
 @api_view(["GET", "HEAD", "POST"])
-@authentication_classes([SessionAuthentication])
 @permission_classes([IsJournalOwner])
 def journal_list(request):
     """Daftar catatan jurnal milik pengguna login dan tambah catatan baru."""
@@ -58,8 +54,7 @@ def journal_list(request):
                 ).first()
                 if tanaman is not None:
                     logs_qs = logs_qs.filter(
-                        Q(plant=tanaman)
-                        | Q(plant__isnull=True, plant_name=tanaman.nama_panggilan)
+                        plant_log_filter(tanaman.pk, tanaman.nama_panggilan)
                     )
                 else:
                     logs_qs = logs_qs.none()
@@ -99,7 +94,6 @@ def journal_list(request):
 
 
 @api_view(["GET", "HEAD", "PUT", "PATCH", "DELETE"])
-@authentication_classes([SessionAuthentication])
 @permission_classes([IsJournalOwner])
 def journal_detail(request, log_id):
     """Detail, ubah, dan hapus satu catatan jurnal milik pengguna login."""

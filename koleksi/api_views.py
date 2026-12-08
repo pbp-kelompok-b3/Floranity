@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.db.models import Count, Q
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import (
@@ -9,12 +9,30 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from journal.models import JournalLog, plant_log_filter
 from koleksi import sample_data, services
 from koleksi.models import JurnalPertumbuhan, Tanaman
 from koleksi.permissions import IsPlantOwner
 from koleksi.serializers import JurnalPertumbuhanSerializer, TanamanSerializer
 
 JUMLAH_PER_HALAMAN = 6
+
+
+def _plants_with_journal_counts():
+    logs = (
+        JournalLog.objects.filter(
+            plant_log_filter(OuterRef("pk"), OuterRef("nama_panggilan")),
+            owner_id=OuterRef("pemilik_id"),
+        )
+        .order_by()
+        .values("owner_id")
+        .annotate(total=Count("pk"))
+        .values("total")
+    )
+    return Tanaman.objects.annotate(
+        jumlah_jurnal_count=Count("jurnals"),
+        jumlah_log_perawatan_count=Subquery(logs),
+    )
 
 
 @api_view(["POST"])
@@ -135,9 +153,7 @@ def _lookup_spesies_autofill(validated_data):
 def tanaman_list(request):
     """Daftar koleksi tanaman milik pengguna login dan tambah tanaman baru."""
     if request.method in ("GET", "HEAD"):
-        tanaman_qs = Tanaman.objects.filter(pemilik=request.user).annotate(
-            jumlah_jurnal_count=Count("jurnals")
-        )
+        tanaman_qs = _plants_with_journal_counts().filter(pemilik=request.user)
         q = request.query_params.get("q", "").strip()
         if q:
             tanaman_qs = tanaman_qs.filter(
@@ -166,17 +182,16 @@ def tanaman_list(request):
 @permission_classes([IsPlantOwner])
 def tanaman_detail(request, tanaman_id):
     """Detail, ubah, dan hapus satu tanaman koleksi milik pengguna login."""
-    tanaman = get_object_or_404(
-        Tanaman.objects.annotate(jumlah_jurnal_count=Count("jurnals")),
-        pk=tanaman_id,
-    )
+    is_read = request.method in ("GET", "HEAD")
+    plants = _plants_with_journal_counts() if is_read else Tanaman.objects.all()
+    tanaman = get_object_or_404(plants, pk=tanaman_id)
     if tanaman.pemilik_id != request.user.id:
         return Response(
             {"detail": IsPlantOwner.message},
             status=status.HTTP_403_FORBIDDEN,
         )
 
-    if request.method in ("GET", "HEAD"):
+    if is_read:
         serializer = TanamanSerializer(tanaman)
         return Response(serializer.data)
 
