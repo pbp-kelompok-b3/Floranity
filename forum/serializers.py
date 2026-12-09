@@ -4,7 +4,7 @@ from rest_framework import serializers
 from forum.models import Post, Comment
 
 class PostSerializer(serializers.ModelSerializer):
-    author_username = serializers.CharField(source="author.username")
+    author_username = serializers.CharField(source="author.username", read_only=True)
     likes_count = serializers.SerializerMethodField()
     is_user_likes = serializers.SerializerMethodField()
     is_user_bookmarks = serializers.SerializerMethodField()
