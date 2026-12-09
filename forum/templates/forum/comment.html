@@ -1,7 +1,7 @@
 <div class="comment">
     <header class="comment-header">
         <p class="comment-meta">
-            <span class="username">{{ comment.user.username }}</span>
+            <a href="{% url 'akun:public_profile' comment.user.pk %}"  class="username">{{ comment.user.username }}</a>
             <span class="post-meta-separator"> &bull; </span>
             <span class="post-date">{{ comment.created_at | date:"j M Y" }}</span>
         </p>

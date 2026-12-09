@@ -308,6 +308,14 @@ Pengaturan Styling untuk Halaman Bookmark
     flex: 0.5 0.5 0;
 }
 
+.bookmark-count {
+    display: inline;
+    padding: 5px 10px;
+    background-color: var(--color-cream);
+    border: 3px solid var(--color-text-dark);
+    border-radius: 10px;
+}
+
 
 /*
 ------------------------------------------------
@@ -484,6 +492,14 @@ Pengaturan Styling untuk Post
 .post-meta .username,
 .comment-meta .username {
     font-weight: 500;
+    color: var(--color-text-dark);
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.post-meta .username:hover,
+.comment-meta .username:hover {
+    text-decoration: underline;
 }
 
 .post-body .post-title a {

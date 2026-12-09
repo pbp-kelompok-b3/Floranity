@@ -41,7 +41,9 @@ def show_user_post(request: HttpRequest):
 def show_bookmarked_post(request: HttpRequest):
     all_post = get_post_queryset(request, show_bookmark_only=True)
 
-    context = {"post_list" : all_post}
+    context = {
+        "post_list" : all_post,
+        "bookmark_post_count" : all_post.count()}
     if request.headers.get("HX-Request"):
         return render(request, 'forum/post_rows.html', context)
     
