@@ -5,9 +5,11 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient, APITestCase
 
+from journal.models import JournalLog
 from koleksi.models import Tanaman
 from .models import DeletedAccount, Profile
 
@@ -100,6 +102,38 @@ class AccountAPITests(APITestCase):
         }, HTTP_X_CSRFTOKEN=self.csrf())
         self.assertEqual(response.status_code, 302)
         self.assertEqual(self.client.get(reverse('akun_api:profile-me')).status_code, 200)
+
+    def test_account_session_can_manage_collection_and_scoped_journal(self):
+        self.login()
+        plants = reverse('koleksi_api:tanaman-list')
+        journal = reverse('journal_api:journal-list')
+        csrf = {'HTTP_X_CSRFTOKEN': self.csrf()}
+
+        plant = self.client.post(
+            plants, {'nama_panggilan': 'Pakis'}, format='json', **csrf,
+        )
+        self.assertEqual(plant.status_code, 201, plant.data)
+        plant_id = plant.data['id']
+        payload = {
+            'plant': plant_id,
+            'activity': JournalLog.Activity.WATERING,
+            'occurred_at': timezone.now().isoformat(),
+        }
+        self.assertEqual(self.client.post(journal, payload, format='json').status_code, 403)
+        entry = self.client.post(journal, payload, format='json', **csrf)
+        self.assertEqual(entry.status_code, 201, entry.data)
+        detail = reverse('journal_api:journal-detail', args=[entry.data['id']])
+        response = self.client.patch(detail, {'notes': 'Disiram'}, format='json', **csrf)
+        self.assertEqual(response.status_code, 200, response.data)
+        scoped = self.client.get(journal, {'plant': plant_id})
+        self.assertEqual([item['id'] for item in scoped.data], [entry.data['id']])
+        self.assertEqual(self.client.get(plants).data[0]['jumlah_log_perawatan'], 1)
+        self.assertEqual(self.client.delete(detail, **csrf).status_code, 204)
+        self.assertEqual(self.client.get(plants).data[0]['jumlah_log_perawatan'], 0)
+
+        self.assertEqual(self.mutate('post', 'logout').status_code, 204)
+        self.assertEqual(self.client.get(plants).status_code, 401)
+        self.assertEqual(self.client.get(journal).status_code, 401)
 
     def test_bad_credentials_and_inactive_users_cannot_log_in(self):
         for password, active in [('wrong', True), (self.password, False)]:
