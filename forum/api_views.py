@@ -22,6 +22,7 @@ from forum.permissions import IsPostOwnerOrReadOnly, IsCommentOwnerOrReadOnly
 def post_list(request: HttpRequest):
     if request.method == "GET":
         all_post = Post.objects.prefetch_related("liked", "bookmarked").order_by("-created_at", "-id")
+        all_post = all_post.filter(author__isnull=False) # Hanya untuk sementara
 
         serialized_data = PostSerializer(
             all_post, many=True, context={"request" : request}
@@ -123,6 +124,7 @@ def comment_list(request: HttpRequest, post_id):
     post = get_object_or_404(Post.objects.prefetch_related("liked"), pk=post_id)
     if request.method == "GET":
         comments = post.post_comments.all()
+        comments = comments.filter(user__isnull=False)   # Hanya untuk sementara
 
         serialized_data = CommentSerializer(
             comments, many=True, context={"request" : request}

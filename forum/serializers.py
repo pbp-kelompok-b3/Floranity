@@ -48,7 +48,7 @@ class PostSerializer(serializers.ModelSerializer):
         return request.user in obj.bookmarked.all()
 
 class CommentSerializer(serializers.ModelSerializer):
-    user_username = serializers.CharField(source="user.username")
+    user_username = serializers.CharField(source="user.username", default="Anonymous")
     class Meta:
         model = Comment
         fields = [
