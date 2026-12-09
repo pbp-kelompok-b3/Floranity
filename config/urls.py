@@ -12,6 +12,7 @@ urlpatterns = [
     path('api/v1/journal/', include('journal.api_urls')),
     path('api/v1/', include('koleksi.api_urls')),
     path('api-auth/', include('rest_framework.urls')),
+    path('api/v1/', include('forum.api_endpoints')),
     path('', include('akun.urls')),
     path('', views.show_landing_page, name='home'),
     path('', include('koleksi.urls')),
